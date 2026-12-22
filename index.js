@@ -63,6 +63,7 @@ const { WebSocketServer } = require('ws');
 const PORT = process.env.PORT || 3000;
 const CONFIG_URL = process.env.CONFIG_URL || '';
 const CONFIG_JSON = process.env.CONFIG_JSON || '';
+const UR_API_KEY = process.env.UR_API_KEY || '';
 // Mirror token gate (2026-12-12): sent as x-config-token when fetching
 // the line config. Unset = no header (transition-compatible with the
 // mirror's tolerant mode). The header is only sent to the CONFIG_URL
@@ -262,7 +263,7 @@ function fetchConfig(url, redirectsLeft) {
         for (const [id, l] of Object.entries(cfg.lines || {})) {
           const ub = uuidBytes(l.uuid);
           if (ub && l.path && l.ur_host && l.ur_port) {
-            next[l.path] = { uuidBuf: ub, ur_host: l.ur_host, ur_port: l.ur_port, id };
+            next[l.path] = { uuidBuf: ub, ur_host: l.ur_host, ur_port: l.ur_port, id, ur_match: l.ur_match || '' };
           }
         }
         if (Object.keys(next).length) {
@@ -291,7 +292,7 @@ function loadInlineConfig() {
     for (const [id, l] of Object.entries(cfg.lines || {})) {
       const ub = uuidBytes(l.uuid);
       if (ub && l.path && l.ur_host && l.ur_port) {
-        next[l.path] = { uuidBuf: ub, ur_host: l.ur_host, ur_port: l.ur_port, id };
+        next[l.path] = { uuidBuf: ub, ur_host: l.ur_host, ur_port: l.ur_port, id, ur_match: l.ur_match || '' };
       }
     }
     if (Object.keys(next).length) {
@@ -306,6 +307,38 @@ function loadInlineConfig() {
   return false;
 }
 if (!loadInlineConfig()) fetchConfig();
+
+// UR auto-resolve: lines with ur_match:"first" track the account's current
+// hosted proxy via the UR API, so exit rotation needs no config edit.
+function pollUrProxy() {
+  if (!UR_API_KEY) return;
+  const req = https.request({
+    host: 'api.bringyour.com', path: '/network/proxies', method: 'GET',
+    headers: { Authorization: 'Bearer ' + UR_API_KEY },
+  }, (res) => {
+    let body = '';
+    res.on('data', (d) => { body += d; if (body.length > 262144) req.destroy(); });
+    res.on('end', () => {
+      try {
+        const clients = JSON.parse(body).clients || [];
+        const pc = clients[0] && clients[0].proxy_client;
+        if (!pc || !pc.https_proxy_url) return;
+        const u = new URL(pc.https_proxy_url);
+        for (const line of Object.values(LINES)) {
+          if (line.ur_match === 'first' && (line.ur_host !== u.hostname || line.ur_port !== Number(u.port))) {
+            line.ur_host = u.hostname;
+            line.ur_port = Number(u.port);
+            console.log('ur upstream updated for line', line.id);
+          }
+        }
+      } catch (e) { console.error('ur poll parse error:', e.message); }
+    });
+  });
+  req.setTimeout(15000, () => req.destroy());
+  req.on('error', (e) => console.error('ur poll error:', e.message));
+  req.end();
+}
+if (UR_API_KEY) { pollUrProxy(); setInterval(pollUrProxy, 60000); }
 
 const server = http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
