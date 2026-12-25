@@ -65,6 +65,7 @@ const CONFIG_URL = process.env.CONFIG_URL || '';
 const CONFIG_JSON = process.env.CONFIG_JSON || '';
 const UR_API_KEY = process.env.UR_API_KEY || '';
 const UR_API_KEY_US = process.env.UR_API_KEY_US || '';
+const UR_API_KEY_JP2 = process.env.UR_API_KEY_JP2 || '';
 // Mirror token gate (2026-12-12): sent as x-config-token when fetching
 // the line config. Unset = no header (transition-compatible with the
 // mirror's tolerant mode). The header is only sent to the CONFIG_URL
@@ -311,6 +312,7 @@ if (!loadInlineConfig()) fetchConfig();
 
 // UR auto-resolve: lines with ur_match:"first" track the first account's
 // current hosted proxy, ur_match:"us-first" tracks the second (US) account's,
+// ur_match:"jp2-first" tracks the third (second Japan) account's,
 // via the UR API, so exit rotation needs no config edit.
 function pollUrProxy(apiKey, matchValue) {
   if (!apiKey) return;
@@ -342,6 +344,7 @@ function pollUrProxy(apiKey, matchValue) {
 }
 if (UR_API_KEY) { pollUrProxy(UR_API_KEY, 'first'); setInterval(() => pollUrProxy(UR_API_KEY, 'first'), 60000); }
 if (UR_API_KEY_US) { pollUrProxy(UR_API_KEY_US, 'us-first'); setInterval(() => pollUrProxy(UR_API_KEY_US, 'us-first'), 60000); }
+if (UR_API_KEY_JP2) { pollUrProxy(UR_API_KEY_JP2, 'jp2-first'); setInterval(() => pollUrProxy(UR_API_KEY_JP2, 'jp2-first'), 60000); }
 
 const server = http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
